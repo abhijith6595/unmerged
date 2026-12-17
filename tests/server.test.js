@@ -1,0 +1,53 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {server,storage}=require('../server');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+test('two accounts, API isolation, role enforcement and persistence',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'unmerged-'));
+  const file=path.join(dir,'test.sqlite');
+  const store=storage(file),app=server(store);
+  t.after(()=>{app.close();store.db.close();fs.rmSync(dir,{recursive:true,force:true})});
+  const admin=store.invite('One',true),user=store.invite('Two');
+  await new Promise(done=>app.listen(0,'127.0.0.1',done));
+  const url='http://127.0.0.1:'+app.address().port;
+  const request=(token,action)=>fetch(url+'/api/room',{method:'POST',headers:{authorization:'Bearer '+token},body:JSON.stringify(action)});
+  assert.match(await (await fetch(url)).text(),/data-mode="shared"/);
+  assert.equal((await fetch(url+'/room.sqlite')).status,404);
+  assert.equal((await request('bad',{type:'read'})).status,401);
+  const result=await (await request(user,{type:'proposal',lang:'en',text:'Water',owner:1})).json();
+  assert.equal(result.state.proposals[0].owner,2);
+  const claim={type:'claim',text:'Free water',ids:[1]};
+  assert.equal((await request(user,claim)).status,400);
+  assert.equal((await request(admin,claim)).status,200);
+  const vote={type:'review',id:2,version:1,status:'yes',actor:2};
+  assert.equal((await request(admin,vote)).status,400);
+  assert.equal((await request(user,vote)).status,200);
+  const other=storage(file);
+  assert.equal(other.read().claims[0].versions[0].reviews[2].status,'yes');
+  other.db.close();
+});
+test('mock local model drafts only from selected proposals, commits nothing',async t=>{
+  const saved=process.env.OLLAMA_MODEL;
+  process.env.OLLAMA_MODEL='test-model';
+  const store=storage(':memory:'),app=server(store);
+  t.after(()=>{
+    app.close();store.db.close();
+    if(saved===undefined)delete process.env.OLLAMA_MODEL;
+    else process.env.OLLAMA_MODEL=saved;
+  });
+  const token=store.invite('One',true);
+  const core=require('../web/core');
+  store.update(s=>['Free water','Unrelated'].forEach(text=>core.apply(s,1,{type:'proposal',text,lang:'en'})));
+  const client=global.fetch;
+  let sent;
+  t.mock.method(global,'fetch',async (url,opts)=>{
+    assert.equal(url,'http://127.0.0.1:11434/api/generate');
+    sent=JSON.parse(opts.body);
+    return Response.json({response:'Offer water for free.'});
+  });
+  await new Promise(done=>app.listen(0,'127.0.0.1',done));
+  const r=await client('http://127.0.0.1:'+app.address().port+'/api/room',{method:'POST',headers:{authorization:'Bearer '+token},body:JSON.stringify({type:'suggest',ids:[1],lang:'en'})});
+  assert.equal((await r.json()).text,'Offer water for free.');
+  assert.deepEqual(JSON.parse(sent.prompt),['Free water']);
+  assert.equal(store.read().claims.length,0);
+});

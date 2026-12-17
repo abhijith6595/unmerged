@@ -1,0 +1,9 @@
+{
+  "name":"unmerged-community-review",
+  "version":"0.3.0",
+  "private":true,
+  "license":"MIT",
+  "description":"Contributor-controlled review of multilingual consultation statements",
+  "engines":{"node":">=24"},
+  "scripts":{"start":"node server.js","test":"node --test"}
+}

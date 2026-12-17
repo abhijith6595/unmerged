@@ -1,0 +1,19 @@
+{
+  "name": "UnmergedBridge",
+  "version": "0.1.0",
+  "author": ["Unmerged contributors"],
+  "description": "Start an Unmerged proposal from a wiki revision.",
+  "license-name": "MIT",
+  "type": "other",
+  "manifest_version": 2,
+  "config": { "UnmergedBridgeUrl": { "value": "" } },
+  "AutoloadClasses": { "UnmergedBridgeHooks": "Hooks.php" },
+  "Hooks": { "BeforePageDisplay": ["UnmergedBridgeHooks::display"] },
+  "ResourceModules": {
+    "ext.unmerged.bridge": {
+      "scripts": ["bridge.js"],
+      "dependencies": ["mediawiki.util"]
+    }
+  },
+  "ResourceFileModulePaths": {"localBasePath": "", "remoteExtPath": "UnmergedBridge"}
+}
